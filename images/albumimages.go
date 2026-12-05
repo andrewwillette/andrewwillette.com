@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/fogleman/gg"
+	"github.com/rs/zerolog/log"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 )
@@ -48,7 +49,7 @@ func formatForDisplay(snakeCase string) string {
 func GenerateSongCoverArt(songKeys []string) error {
 	baseImageURL := getBaseImage()
 
-	fmt.Println("Downloading base image...")
+	log.Info().Msg("Downloading base image...")
 	baseImage, err := downloadImage(baseImageURL)
 	if err != nil {
 		return err
@@ -57,7 +58,7 @@ func GenerateSongCoverArt(songKeys []string) error {
 	bounds := baseImage.Bounds()
 	width := bounds.Dx()
 	height := bounds.Dy()
-	fmt.Printf("Base image size: %dx%d\n", width, height)
+	log.Debug().Msgf("Base image size: %dx%d", width, height)
 
 	if err := os.MkdirAll("images/audioimages", 0755); err != nil {
 		return fmt.Errorf("failed to create images directory: %w", err)
@@ -74,7 +75,7 @@ func GenerateSongCoverArt(songKeys []string) error {
 		// Output filename stays as snake_case to match audio files
 		outputFilename := nameWithoutExt + ".png"
 
-		fmt.Printf("Generating album art for: %s\n", displayTitle)
+		log.Info().Msgf("Generating album art for: %s", displayTitle)
 
 		// Create a new context with the base image
 		dc := gg.NewContextForImage(baseImage)
@@ -108,20 +109,19 @@ func GenerateSongCoverArt(songKeys []string) error {
 		}
 		outFile.Close()
 
-		fmt.Printf("Saved: %s\n", imagePath)
+		log.Info().Msgf("Saved: %s", imagePath)
 	}
 
-	fmt.Println("Done generating album art!")
 	return nil
 }
 
 // GenerateSingleCoverArt generates cover art for a single audio file.
 // audioFilePath should be a local path like "/path/to/billy_in_the_lowground.wav".
-// Returns the path to the generated image.
-func GenerateSingleCoverArt(audioFilePath string) (string, error) {
+// Writes the image into outDir and returns its path.
+func GenerateSingleCoverArt(audioFilePath, outDir string) (string, error) {
 	baseImageURL := getBaseImage()
 
-	fmt.Println("Downloading base image...")
+	log.Info().Msg("Downloading base image...")
 	baseImage, err := downloadImage(baseImageURL)
 	if err != nil {
 		return "", err
@@ -131,7 +131,7 @@ func GenerateSingleCoverArt(audioFilePath string) (string, error) {
 	width := bounds.Dx()
 	height := bounds.Dy()
 
-	if err := os.MkdirAll("images/audioimages", 0755); err != nil {
+	if err := os.MkdirAll(outDir, 0755); err != nil {
 		return "", fmt.Errorf("failed to create images directory: %w", err)
 	}
 
@@ -145,7 +145,7 @@ func GenerateSingleCoverArt(audioFilePath string) (string, error) {
 	// Output filename stays as snake_case to match audio files
 	outputFilename := nameWithoutExt + ".png"
 
-	fmt.Printf("Generating album art for: %s\n", displayTitle)
+	log.Info().Msgf("Generating album art for: %s", displayTitle)
 
 	// Create a new context with the base image
 	dc := gg.NewContextForImage(baseImage)
@@ -165,7 +165,7 @@ func GenerateSingleCoverArt(audioFilePath string) (string, error) {
 	dc.SetRGB(0.1, 0.1, 0.1)
 	dc.DrawStringWrapped(displayTitle, float64(width)*0.03+maxWidth/2, float64(height)*0.60, 0.5, 0, maxWidth, 1.8, gg.AlignCenter)
 
-	imagePath := filepath.Join("images", "audioimages", outputFilename)
+	imagePath := filepath.Join(outDir, outputFilename)
 
 	// Save the image
 	outFile, err := os.Create(imagePath)
@@ -179,6 +179,6 @@ func GenerateSingleCoverArt(audioFilePath string) (string, error) {
 	}
 	outFile.Close()
 
-	fmt.Printf("Saved: %s\n", imagePath)
+	log.Info().Msgf("Saved: %s", imagePath)
 	return imagePath, nil
 }

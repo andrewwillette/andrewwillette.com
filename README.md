@@ -17,14 +17,25 @@ commands against the live server, rather than by redeploying. All commands are r
 Starts the web server. Set `ENV=PROD` to enable SSL/TLS (autocert) and production config
 (`prod.env`); otherwise it runs locally against `nonprod.env`.
 
-### `upload-audio`
-Uploads an audio file to S3 so it shows up on `/music`.
-- `-f, --file` — path to a single audio file
-- `-d, --dir` — directory containing audio file(s) to upload
-- `-r, --result-dir` — move the uploaded file here (timestamp-suffixed) after a successful upload
+### `list-audio`, `list-sheet-music`, `list-shows`, `list-dropbox`
+Print one `key<TAB>name` line per entry, for use in pipelines:
 
-### `delete-audio`
-Interactively pick (via fzf) and delete an audio file from S3.
+```bash
+andrewwillettedotcom list-sheet-music | grep -i waltz
+```
+
+### `upload-audio [file...]`
+Uploads audio files with cover art and prints their S3 keys.
+- `-d, --dir` — pick a file from this directory with fzf
+- `-r, --result-dir` — move the uploaded file here (timestamp-suffixed) after a successful upload
+- `-y, --yes` — replace existing audio without asking
+
+### `delete-audio`, `delete-sheet-music`, `delete-show` `[key...]`
+Delete entries by key, or pick one with fzf when no key is given. `-y, --yes` skips the
+confirmation and is required when stdin is not a terminal.
+
+### `fetch-dropbox <id|path|shared-url>`
+Writes a Dropbox file to stdout, or to `-o <file>`.
 
 ### `upload-sheet-music`
 Uploads a sheet-music entry (a Dropbox link, not the PDF itself) to S3 so it shows up on
@@ -34,18 +45,12 @@ Uploads a sheet-music entry (a Dropbox link, not the PDF itself) to S3 so it sho
   Dropbox folder and lets you pick a file via fzf
 - `-y, --overwrite` — overwrite an existing entry with the same slug without prompting
 
-### `delete-sheet-music`
-Interactively pick (via fzf) and delete a sheet-music entry from S3.
-
 ### `upload-show`
 Uploads a show (title, date, time, description) to S3 so it shows up on `/shows`.
 - `-t, --title` — show title
 - `-D, --date` — show date (`YYYY-MM-DD`)
 - `-T, --time` — show time (e.g. `8:00pm-10:00pm`)
 - `-d, --description` — show description
-
-### `delete-show`
-Interactively pick (via fzf) and delete a show entry from S3.
 
 ### `generate-images`
 Generates per-song cover art by overlaying song titles on the base album image, for every
@@ -81,6 +86,10 @@ files are then synced to S3 to match the local directory exactly: charts are add
 based on a content checksum (unchanged charts are skipped), and any chart no longer present
 locally is deleted from S3. A running server picks up the change automatically — same as it
 does for audio/sheet-music/shows — via the SQS poller that watches for S3 bucket events.
+Local files are never changed: unformatted ones are an error, so run `format-chord-charts` first, or
+`scripts/publish-chords.sh` to do both. Deletions are confirmed.
+- `-n, --dry-run` — print the changes without making them
+- `-y, --yes` — delete without asking
 - `--dir` — local directory of `.chord` files. Defaults to the `CHORD_CHARTS_DIR` config value
   (a leading `~/` is expanded), then to `server/chordcharts/charts` relative to the current
   directory. Set `CHORD_CHARTS_DIR` to run the command from anywhere.

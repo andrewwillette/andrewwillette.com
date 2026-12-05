@@ -11,6 +11,18 @@ import (
 	"gopkg.in/natefinch/lumberjack.v2"
 )
 
+// ConfigureCLI logs to stderr for one-shot commands: warnings and errors only,
+// or everything when verbose.
+func ConfigureCLI(verbose bool) {
+	level := zerolog.WarnLevel
+	if verbose {
+		level = zerolog.DebugLevel
+	}
+	zerolog.SetGlobalLevel(level)
+	log.Logger = zerolog.New(zerolog.ConsoleWriter{Out: os.Stderr}).With().Timestamp().Logger()
+}
+
+// Configure sets up logging for the server from config.
 func Configure() {
 	var writers []io.Writer
 

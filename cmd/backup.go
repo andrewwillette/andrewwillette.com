@@ -16,14 +16,10 @@ var (
 )
 
 var backupCmd = &cobra.Command{
-	Use:   "backup",
-	Short: "Mirror all S3 content (including the server's traffic.db snapshot) into a local SQLite file",
-	Run: func(cmd *cobra.Command, args []string) {
-		if err := runBackup(); err != nil {
-			fmt.Fprintln(os.Stderr, "backup failed:", err)
-			os.Exit(1)
-		}
-	},
+	Use:     "backup",
+	Short:   "Mirror all S3 content (including the server's traffic.db snapshot) into a local SQLite file",
+	PreRunE: requireConfig,
+	RunE:    func(cmd *cobra.Command, args []string) error { return runBackup() },
 }
 
 func init() {
@@ -50,7 +46,7 @@ func runBackup() error {
 		return fmt.Errorf("no buckets configured; pass --bucket")
 	}
 
-	fmt.Printf("Archiving %v into %s\n", buckets, out)
+	fmt.Fprintf(os.Stderr, "Archiving %v into %s\n", buckets, out)
 	results, err := backup.Sync(out, buckets)
 	for _, r := range results {
 		fmt.Printf("%s: added %d, updated %d, unchanged %d, gone from S3 %d\n",

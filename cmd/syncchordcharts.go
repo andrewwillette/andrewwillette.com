@@ -9,36 +9,52 @@ import (
 	"github.com/andrewwillette/andrewwillettedotcom/aws"
 	"github.com/andrewwillette/andrewwillettedotcom/config"
 	"github.com/andrewwillette/andrewwillettedotcom/server/chordcharts"
-	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 )
 
-var chordChartsDirFlag string
-
 const defaultChordChartsDir = "server/chordcharts/charts"
+
+var (
+	syncChordChartsDir    string
+	syncChordChartsDryRun bool
+	syncChordChartsYes    bool
+)
 
 var syncChordChartsCmd = &cobra.Command{
 	Use:   "sync-chord-charts",
-	Short: "Format and validate local .chord files and sync them to S3",
-	Run: func(cmd *cobra.Command, args []string) {
-		if err := runSyncChordCharts(); err != nil {
-			fmt.Fprintln(os.Stderr, "sync-chord-charts failed:", err)
-			os.Exit(1)
+	Short: "Make the chord charts in S3 match the local .chord files",
+	Long: `Validates the local .chord files and makes S3 match them, deleting charts that
+no longer exist locally (or are now drafts). Local files are never changed; if
+any need formatting, run format-chord-charts first. Deletions are confirmed.
+
+Prints one action<TAB>chart line per change. With --dry-run that is all it does.`,
+	Args:    cobra.NoArgs,
+	PreRunE: requireConfig,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		dir, err := resolveChordChartsDir(syncChordChartsDir)
+		if err != nil {
+			return err
 		}
+		return runSyncChordCharts(dir)
 	},
 }
 
 func init() {
-	syncChordChartsCmd.Flags().StringVar(&chordChartsDirFlag, "dir", "", "Local directory of .chord files (default: CHORD_CHARTS_DIR config, else "+defaultChordChartsDir+")")
+	f := syncChordChartsCmd.Flags()
+	f.StringVar(&syncChordChartsDir, "dir", "", "Local directory of .chord files (default: CHORD_CHARTS_DIR config, else "+defaultChordChartsDir+")")
+	f.BoolVarP(&syncChordChartsDryRun, "dry-run", "n", false, "Print what would change without changing it")
+	f.BoolVarP(&syncChordChartsYes, "yes", "y", false, "Delete charts without asking")
 	rootCmd.AddCommand(syncChordChartsCmd)
 }
 
-// resolveChordChartsDir picks the --dir flag, then the CHORD_CHARTS_DIR
-// config value, then the repo-relative default, expanding a leading "~/".
-func resolveChordChartsDir() (string, error) {
-	dir := chordChartsDirFlag
+// resolveChordChartsDir picks dir, then the CHORD_CHARTS_DIR config value,
+// then the repo-relative default, expanding a leading "~/". Config is only
+// consulted when dir is empty, and is optional.
+func resolveChordChartsDir(dir string) (string, error) {
 	if dir == "" {
-		dir = config.C.ChordChartsDir
+		if err := config.Load(); err == nil {
+			dir = config.C.ChordChartsDir
+		}
 	}
 	if dir == "" {
 		dir = defaultChordChartsDir
@@ -53,19 +69,14 @@ func resolveChordChartsDir() (string, error) {
 	return dir, nil
 }
 
-func runSyncChordCharts() error {
-	dir, err := resolveChordChartsDir()
-	if err != nil {
-		return err
-	}
+type chordFile struct{ name, path, raw string }
+
+func readChordFiles(dir string) ([]chordFile, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return fmt.Errorf("reading dir %q (set --dir or CHORD_CHARTS_DIR): %w", dir, err)
+		return nil, fmt.Errorf("%w (set --dir or CHORD_CHARTS_DIR)", err)
 	}
-
-	var items []aws.ChordChartJSONObject
-	var drafts []string
-	var validationErrs []string
+	var files []chordFile
 	for _, e := range entries {
 		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".chord") {
 			continue
@@ -73,31 +84,31 @@ func runSyncChordCharts() error {
 		path := filepath.Join(dir, e.Name())
 		raw, err := os.ReadFile(path)
 		if err != nil {
-			return fmt.Errorf("reading %s: %w", e.Name(), err)
+			return nil, err
 		}
-		formatted := chordcharts.FormatFile(string(raw))
-		if formatted != string(raw) {
-			if err := os.WriteFile(path, []byte(formatted), 0o644); err != nil {
-				return fmt.Errorf("writing %s: %w", e.Name(), err)
-			}
-			fmt.Println("formatted:", e.Name())
-		}
-		parsed, err := chordcharts.ParseChordFile(e.Name(), formatted)
+		files = append(files, chordFile{e.Name(), path, string(raw)})
+	}
+	return files, nil
+}
+
+// loadChordCharts returns the publishable charts, or every problem found.
+func loadChordCharts(files []chordFile) (items []aws.ChordChartJSONObject, problems []string) {
+	for _, f := range files {
+		parsed, err := chordcharts.ParseChordFile(f.name, f.raw)
 		// A draft is skipped even if the rest of its header is broken, as long
 		// as the Draft line comes before the problem.
 		if parsed.Draft {
-			drafts = append(drafts, e.Name())
 			continue
 		}
 		if err != nil {
-			validationErrs = append(validationErrs, fmt.Sprintf("%s: %s", e.Name(), err))
+			problems = append(problems, fmt.Sprintf("%s: %s", f.path, err))
 			continue
 		}
-		if errs := chordcharts.Validate(parsed); len(errs) > 0 {
-			for _, ve := range errs {
-				validationErrs = append(validationErrs, fmt.Sprintf("%s: %s", e.Name(), ve))
-			}
-			continue
+		for _, ve := range chordcharts.Validate(parsed) {
+			problems = append(problems, fmt.Sprintf("%s: %s", f.path, ve))
+		}
+		if chordcharts.FormatFile(f.raw) != f.raw {
+			problems = append(problems, f.path+": needs formatting (run format-chord-charts)")
 		}
 		items = append(items, aws.ChordChartJSONObject{
 			Title:         parsed.Title,
@@ -110,29 +121,43 @@ func runSyncChordCharts() error {
 			Body:          parsed.Body,
 		})
 	}
+	return items, problems
+}
 
-	if len(validationErrs) > 0 {
-		for _, e := range validationErrs {
-			fmt.Fprintln(os.Stderr, "  -", e)
-		}
-		return fmt.Errorf("%d chord file(s) failed validation; nothing was synced", len(validationErrs))
+func runSyncChordCharts(dir string) error {
+	files, err := readChordFiles(dir)
+	if err != nil {
+		return err
 	}
-	if len(drafts) > 0 {
-		fmt.Printf("Skipped drafts: %v\n", drafts)
+	items, problems := loadChordCharts(files)
+	if len(problems) > 0 {
+		return fmt.Errorf("nothing was synced:\n  %s", strings.Join(problems, "\n  "))
 	}
 	if len(items) == 0 {
 		return fmt.Errorf("no non-draft .chord files found in %q", dir)
 	}
-
-	log.Info().Msgf("Syncing %d chord chart(s) from %s to S3...", len(items), dir)
-	result, err := aws.SyncChordCharts(items)
+	plan, err := aws.PlanChordChartSync(items)
 	if err != nil {
 		return err
 	}
-
-	fmt.Printf("Added:     %v\n", result.Added)
-	fmt.Printf("Updated:   %v\n", result.Updated)
-	fmt.Printf("Unchanged: %v\n", result.Unchanged)
-	fmt.Printf("Deleted:   %v\n", result.Deleted)
+	if !syncChordChartsDryRun {
+		if len(plan.Deleted) > 0 {
+			q := fmt.Sprintf("Delete %d chart(s) from S3: %s?", len(plan.Deleted), strings.Join(plan.Deleted, ", "))
+			if err := confirm(q, syncChordChartsYes); err != nil {
+				return err
+			}
+		}
+		if err := aws.ApplyChordChartPlan(plan); err != nil {
+			return err
+		}
+	}
+	for _, group := range []struct {
+		action string
+		charts []string
+	}{{"add", plan.Added}, {"update", plan.Updated}, {"delete", plan.Deleted}} {
+		for _, c := range group.charts {
+			fmt.Printf("%s\t%s\n", group.action, c)
+		}
+	}
 	return nil
 }

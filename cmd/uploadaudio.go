@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,177 +9,161 @@ import (
 
 	"github.com/andrewwillette/andrewwillettedotcom/aws"
 	"github.com/andrewwillette/andrewwillettedotcom/images"
-	"github.com/andrewwillette/gofzf"
 
-	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 )
 
-var audioFilePath string
-var audioFileDir string
-var audioResultDir string
+var (
+	audioFilePath  string
+	audioFileDir   string
+	audioResultDir string
+	audioYes       bool
+)
 
 var uploadAudioCmd = &cobra.Command{
-	Use:   "upload-audio",
-	Short: "Upload audio file to S3",
-	Run: func(cmd *cobra.Command, args []string) {
-		log.Debug().Msg("Uploading audio file to S3...")
-		if audioFileDir != "" {
-			if err := uploadAudioFileFromDir(audioFileDir); err != nil {
-				log.Fatal().Err(err).Msg("Failed to upload audio from directory")
-			}
-		} else if audioFilePath != "" {
-			if err := uploadAudioWithImage(audioFilePath); err != nil {
-				log.Fatal().Err(err).Msg("Failed to upload audio")
-			}
-		} else {
-			_ = cmd.Help()
-			os.Exit(1)
+	Use:   "upload-audio [file...]",
+	Short: "Upload audio files, with generated cover art, to S3",
+	Long: `Uploads each file and prints its S3 key. All files are checked before
+anything is uploaded. An existing object is replaced by the upload itself, so a
+failed upload leaves it in place.`,
+	PreRunE: requireConfig,
+	RunE: func(cmd *cobra.Command, args []string) error {
+		files := args
+		if audioFilePath != "" {
+			files = append(files, audioFilePath)
 		}
+		if audioFileDir != "" {
+			picked, err := pickAudioFile(audioFileDir)
+			if err != nil {
+				return err
+			}
+			files = append(files, picked)
+		}
+		if len(files) == 0 {
+			return fmt.Errorf("no audio file given (pass files, or --dir to pick one)")
+		}
+		return uploadAudioFiles(files)
 	},
 }
 
 func init() {
-	uploadAudioCmd.Flags().StringVarP(&audioFilePath, "file", "f", "", "Path to audio file")
-	uploadAudioCmd.Flags().StringVarP(&audioFileDir, "dir", "d", "", "Directory that contains audio file")
-	uploadAudioCmd.Flags().StringVarP(&audioResultDir, "result-dir", "r", "", "Directory to move the uploaded file into (with timestamp suffix)")
+	f := uploadAudioCmd.Flags()
+	f.StringVarP(&audioFilePath, "file", "f", "", "Path to audio file (same as an argument)")
+	f.StringVarP(&audioFileDir, "dir", "d", "", "Pick an audio file from this directory with fzf")
+	f.StringVarP(&audioResultDir, "result-dir", "r", "", "Directory to move the uploaded file into (with timestamp suffix)")
+	f.BoolVarP(&audioYes, "yes", "y", false, "Replace existing audio without asking")
 	rootCmd.AddCommand(uploadAudioCmd)
 }
 
-func uploadAudioFileFromDir(dir string) error {
-	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
-		return fmt.Errorf("invalid directory: %s", dir)
-	}
+func pickAudioFile(dir string) (string, error) {
 	files, err := os.ReadDir(dir)
 	if err != nil {
-		return fmt.Errorf("failed to read directory: %w", err)
+		return "", err
 	}
-	fileList := []string{}
-	fileMap := make(map[string]string) // basename -> full path
-	for _, file := range files {
-		if !file.IsDir() {
-			fullPath := filepath.Join(dir, file.Name())
-			if isValidAudioFile(fullPath) {
-				fileList = append(fileList, file.Name())
-				fileMap[file.Name()] = fullPath
+	var names []string
+	for _, f := range files {
+		if checkAudioFile(filepath.Join(dir, f.Name())) == nil {
+			names = append(names, f.Name())
+		}
+	}
+	if len(names) == 0 {
+		return "", fmt.Errorf("no .wav or .mp3 files in %s", dir)
+	}
+	picked, err := pickLine(names)
+	return filepath.Join(dir, picked), err
+}
+
+// uploadAudioFiles does every check and all local work it can before it
+// changes anything in S3.
+func uploadAudioFiles(files []string) error {
+	if err := checkUploadInputs(files, audioResultDir); err != nil {
+		return err
+	}
+	existing, err := aws.GetAudioKeysFromS3()
+	if err != nil {
+		return err
+	}
+	exists := make(map[string]bool, len(existing))
+	for _, k := range existing {
+		exists[k] = true
+	}
+	for _, f := range files {
+		if key := aws.AudioKey(f); exists[key] {
+			if err := confirm(fmt.Sprintf("Replace %s?", key), audioYes); err != nil {
+				return err
 			}
 		}
 	}
-	selected, err := gofzf.Select(fileList)
+
+	artDir, err := os.MkdirTemp("", "coverart")
 	if err != nil {
-		return fmt.Errorf("failed to select file: %w", err)
+		return err
 	}
-	return uploadAudioWithImage(fileMap[selected])
+	defer os.RemoveAll(artDir)
+
+	for _, f := range files {
+		art, err := images.GenerateSingleCoverArt(f, artDir)
+		if err != nil {
+			return fmt.Errorf("generating cover art for %s: %w", f, err)
+		}
+		if err := aws.UploadAudioToS3(f); err != nil {
+			return err
+		}
+		if err := aws.UploadAudioImageToS3(art); err != nil {
+			return fmt.Errorf("audio uploaded, but not its cover art: %w", err)
+		}
+		fmt.Println(aws.AudioKey(f))
+		if audioResultDir != "" {
+			if err := moveToResultDir(f, audioResultDir); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func checkUploadInputs(files []string, resultDir string) error {
+	seen := map[string]string{}
+	for _, f := range files {
+		if err := checkAudioFile(f); err != nil {
+			return err
+		}
+		base := filepath.Base(f)
+		if other, dup := seen[base]; dup {
+			return fmt.Errorf("%s and %s would have the same S3 key", other, f)
+		}
+		seen[base] = f
+	}
+	if resultDir == "" {
+		return nil
+	}
+	info, err := os.Stat(resultDir)
+	if err != nil {
+		return fmt.Errorf("result-dir: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("result-dir %s is not a directory", resultDir)
+	}
+	return nil
+}
+
+func checkAudioFile(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	ext := strings.ToLower(filepath.Ext(path))
+	if !info.Mode().IsRegular() || (ext != ".wav" && ext != ".mp3") {
+		return fmt.Errorf("%s: not a .wav or .mp3 file", path)
+	}
+	return nil
 }
 
 // moveToResultDir moves src into destDir, inserting a timestamp before the extension.
 // e.g. song.mp3 → destDir/song_20260625_153045.mp3
 func moveToResultDir(src, destDir string) error {
-	if info, err := os.Stat(destDir); err != nil || !info.IsDir() {
-		return fmt.Errorf("result-dir %q is not a valid directory", destDir)
-	}
 	ext := filepath.Ext(src)
 	base := strings.TrimSuffix(filepath.Base(src), ext)
 	ts := time.Now().Format("20060102_150405")
-	dest := filepath.Join(destDir, fmt.Sprintf("%s_%s%s", base, ts, ext))
-	if err := os.Rename(src, dest); err != nil {
-		return fmt.Errorf("failed to move %s to %s: %w", src, dest, err)
-	}
-	log.Info().Msgf("Moved %s → %s", src, dest)
-	return nil
-}
-
-// promptDeleteExisting checks S3 for a file with the same basename as audioFile.
-// If found, it prompts the user to delete it (plus its cover art) before continuing.
-// Returns an error if the user declines or deletion fails.
-func promptDeleteExisting(audioFile string) error {
-	base := filepath.Base(audioFile)
-	keys, err := aws.GetAudioKeysFromS3()
-	if err != nil {
-		return fmt.Errorf("failed to list S3 audio files: %w", err)
-	}
-	var matchKey string
-	for _, k := range keys {
-		if filepath.Base(k) == base {
-			matchKey = k
-			break
-		}
-	}
-	if matchKey == "" {
-		return nil
-	}
-
-	fmt.Printf("S3 already has %q. Delete it and upload the new one? [y/N] ", base)
-	reader := bufio.NewReader(os.Stdin)
-	answer, _ := reader.ReadString('\n')
-	answer = strings.TrimSpace(strings.ToLower(answer))
-	if answer != "y" {
-		return fmt.Errorf("upload cancelled")
-	}
-
-	if err := aws.DeleteAudioFromS3(matchKey); err != nil {
-		return fmt.Errorf("failed to delete existing audio: %w", err)
-	}
-
-	// Delete associated cover art: same key but with .png extension
-	ext := filepath.Ext(matchKey)
-	imageKey := strings.TrimSuffix(matchKey, ext) + ".png"
-	if err := aws.DeleteAudioFromS3(imageKey); err != nil {
-		log.Warn().Msgf("Could not delete existing cover art %s: %v", imageKey, err)
-	}
-
-	return nil
-}
-
-func uploadAudioToS3(audioFile string) error {
-	log.Info().Msgf("Uploading audio file %s to S3...", audioFile)
-	if !isValidAudioFile(audioFile) {
-		return fmt.Errorf("invalid audio file: %s", audioFile)
-	}
-	return aws.UploadAudioToS3(audioFile)
-}
-
-func uploadAudioWithImage(audioFile string) error {
-	if err := promptDeleteExisting(audioFile); err != nil {
-		return err
-	}
-
-	if err := uploadAudioToS3(audioFile); err != nil {
-		return err
-	}
-
-	log.Info().Msg("Generating cover art image...")
-	imagePath, err := images.GenerateSingleCoverArt(audioFile)
-	if err != nil {
-		return fmt.Errorf("failed to generate cover art: %w", err)
-	}
-
-	log.Info().Msgf("Uploading cover art image %s to S3...", imagePath)
-	if err := aws.UploadAudioImageToS3(imagePath); err != nil {
-		return fmt.Errorf("failed to upload cover art: %w", err)
-	}
-
-	if err := os.Remove(imagePath); err != nil {
-		log.Warn().Msgf("Could not delete generated image: %v", err)
-	}
-
-	log.Info().Msg("Audio and cover art uploaded successfully!")
-
-	if audioResultDir != "" {
-		if err := moveToResultDir(audioFile, audioResultDir); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func isValidAudioFile(path string) bool {
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
-		return false
-	}
-	ext := strings.ToLower(filepath.Ext(path))
-	return ext == ".wav" || ext == ".mp3"
+	return os.Rename(src, filepath.Join(destDir, fmt.Sprintf("%s_%s%s", base, ts, ext)))
 }

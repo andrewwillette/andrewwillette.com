@@ -1,11 +1,9 @@
 package cmd
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"net/url"
-	"os"
 	"path"
 	"path/filepath"
 	"strings"
@@ -14,7 +12,6 @@ import (
 	webCfg "github.com/andrewwillette/andrewwillettedotcom/config"
 	"github.com/andrewwillette/andrewwillettedotcom/dropbox"
 	"github.com/andrewwillette/andrewwillettedotcom/internal/stringutil"
-	"github.com/andrewwillette/gofzf"
 	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 )
@@ -26,24 +23,21 @@ var (
 )
 
 var uploadSheetMusicCmd = &cobra.Command{
-	Use:   "upload-sheet-music",
-	Short: "Upload a Dropbox sheet-music link (JSON) to S3",
-	Run: func(cmd *cobra.Command, args []string) {
-		if err := runUploadSheetMusic(); err != nil {
-			log.Fatal().Err(err).Msg("upload-sheet-music failed")
-		}
-	},
+	Use:     "upload-sheet-music",
+	Short:   "Upload a Dropbox sheet-music link (JSON) to S3",
+	PreRunE: requireConfig,
+	RunE:    func(cmd *cobra.Command, args []string) error { return runUploadSheetMusic() },
 }
 
 func init() {
 	uploadSheetMusicCmd.Flags().StringVarP(&sheetNameFlag, "name", "n", "", "Display name (e.g., \"Jerusalem Ridge\")")
 	uploadSheetMusicCmd.Flags().StringVarP(&sheetURLFlag, "url", "u", "", "Dropbox URL to the PDF (skips the interactive Dropbox folder/fzf select)")
-	uploadSheetMusicCmd.Flags().BoolVarP(&sheetOverwriteFlg, "overwrite", "y", false, "Overwrite if an entry with the same slug already exists")
+	uploadSheetMusicCmd.Flags().BoolVarP(&sheetOverwriteFlg, "overwrite", "y", false, "Overwrite an existing entry without asking")
+	uploadSheetMusicCmd.Flags().BoolVar(&sheetOverwriteFlg, "yes", false, "Same as --overwrite")
 	rootCmd.AddCommand(uploadSheetMusicCmd)
 }
 
 func runUploadSheetMusic() error {
-	reader := bufio.NewReader(os.Stdin)
 	ctx := context.Background()
 
 	dropboxURL := strings.TrimSpace(sheetURLFlag)
@@ -78,12 +72,14 @@ func runUploadSheetMusic() error {
 
 	displayName := strings.TrimSpace(sheetNameFlag)
 	if displayName == "" {
+		if !interactive() {
+			return fmt.Errorf("--name is required (stdin is not a terminal)")
+		}
 		var err error
-		displayName, err = promptDefault(reader, "Display name", defaultName)
+		displayName, err = prompt(fmt.Sprintf("Display name [%s]: ", defaultName))
 		if err != nil {
 			return err
 		}
-		displayName = strings.TrimSpace(displayName)
 		if displayName == "" {
 			displayName = defaultName
 		}
@@ -96,22 +92,16 @@ func runUploadSheetMusic() error {
 	if err != nil {
 		return err
 	}
-	if exists && !sheetOverwriteFlg {
-		ans, err := promptDefault(reader, fmt.Sprintf("Entry exists at %s; overwrite? (y/n)", key), "n")
-		if err != nil {
+	if exists {
+		if err := confirm(fmt.Sprintf("Overwrite %s?", key), sheetOverwriteFlg); err != nil {
 			return err
-		}
-		if strings.ToLower(strings.TrimSpace(ans)) != "y" {
-			log.Info().Msg("Aborted by user")
-			return nil
 		}
 	}
 
-	log.Info().Msgf("Uploading sheet JSON: name=%q url=%q fileID=%q (key=%s)", displayName, dropboxURL, fileID, key)
 	if err := aws.PutSheetJSON(displayName, dropboxURL, fileID); err != nil {
 		return err
 	}
-	log.Info().Msg("Upload complete")
+	fmt.Println(key)
 	return nil
 }
 
@@ -126,20 +116,20 @@ func selectDropboxFile(ctx context.Context, dbx *dropbox.Client) (dropbox.FileMe
 		return dropbox.FileMetadata{}, fmt.Errorf("no files found in dropbox folder %q", webCfg.C.DropboxSheetMusicFolder)
 	}
 
-	names := make([]string, len(files))
+	lines := make([]string, len(files))
 	for i, f := range files {
-		names[i] = f.Name
+		lines[i] = entry{f.ID, f.Name}.line()
 	}
-	selectedName, err := gofzf.Select(names)
+	picked, err := pickLine(lines)
 	if err != nil {
 		return dropbox.FileMetadata{}, err
 	}
 	for _, f := range files {
-		if f.Name == selectedName {
+		if f.ID == keyOf(picked) {
 			return f, nil
 		}
 	}
-	return dropbox.FileMetadata{}, fmt.Errorf("selected file %q not found in listing", selectedName)
+	return dropbox.FileMetadata{}, fmt.Errorf("selected file %q not found in listing", picked)
 }
 
 // defaultNameFromFilename derives a display name suggestion from a Dropbox filename.
@@ -170,26 +160,6 @@ func resolveDropboxFileID(ctx context.Context, dropboxURL string) string {
 		return ""
 	}
 	return fileID
-}
-
-func prompt(r *bufio.Reader, label string) (string, error) {
-	fmt.Fprint(os.Stdout, label)
-	s, err := r.ReadString('\n')
-	return strings.TrimRight(s, "\r\n"), err
-}
-
-func promptDefault(r *bufio.Reader, label, def string) (string, error) {
-	p := fmt.Sprintf("%s [%s]: ", label, def)
-	fmt.Fprint(os.Stdout, p)
-	s, err := r.ReadString('\n')
-	if err != nil {
-		return "", err
-	}
-	s = strings.TrimRight(s, "\r\n")
-	if s == "" {
-		return def, nil
-	}
-	return s, nil
 }
 
 func validateDropboxURL(u string) error {

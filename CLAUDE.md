@@ -34,13 +34,20 @@ air
 ## CLI Commands
 
 The application uses Cobra for CLI. Available subcommands:
+- `list-audio`, `list-sheet-music`, `list-shows`, `list-dropbox` - Print `key<TAB>name` lines
 - `serve` - Start the web server (uses `ENV=PROD` for SSL/TLS)
-- `upload-audio -f <file>` or `-d <dir>` - Upload audio to S3
-- `delete-audio` - Interactive deletion of audio from S3
-- `upload-sheetmusic` - Upload sheet music to S3
-- `delete-sheetmusic` - Interactive deletion of sheet music from S3
+- `upload-audio <file...>` or `-d <dir>` - Upload audio to S3
+- `upload-sheet-music`, `upload-show` - Upload sheet music / show entries to S3
+- `delete-audio`, `delete-sheet-music`, `delete-show` `[key...]` - Delete by key (fzf picker without one)
+- `fetch-dropbox <id|path|url>` - Write a Dropbox file to stdout or `-o`
 - `format-chord-charts [--check]` - Line up the bars in local `.chord` files
-- `sync-chord-charts` - Format and validate local `.chord` files and sync them to S3
+- `sync-chord-charts [--dry-run] [--yes]` - Validate local `.chord` files and make S3 match (never edits them)
+
+Conventions: data on stdout, diagnostics on stderr, `-v` for logs, prompts only on a terminal, `--yes` to skip confirmation.
+
+Scripts: `publish-chords.sh` (format + sync), `delete-many.sh` (multi-select delete), and the deploy steps `build-image.sh`, `push-image.sh`, `remote-deploy.sh` (health check and rollback). Pass an image to `deploy-prod-podman.sh` to roll back by hand.
+
+`BACKGROUND_JOBS_ENABLED` must stay false outside prod: dev and prod share the bucket and SQS queue. Tests that touch real S3 need `LIVE_S3_TESTS=1`.
 
 ## Architecture
 

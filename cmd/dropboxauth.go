@@ -1,9 +1,9 @@
 package cmd
 
 import (
-	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -21,12 +21,7 @@ var (
 var dropboxAuthCmd = &cobra.Command{
 	Use:   "dropbox-auth",
 	Short: "One-time interactive setup to obtain a Dropbox refresh token",
-	Run: func(cmd *cobra.Command, args []string) {
-		if err := runDropboxAuth(); err != nil {
-			fmt.Fprintln(os.Stderr, "dropbox-auth failed:", err)
-			os.Exit(1)
-		}
-	},
+	RunE:  func(cmd *cobra.Command, args []string) error { return runDropboxAuth() },
 }
 
 func init() {
@@ -36,12 +31,14 @@ func init() {
 }
 
 func runDropboxAuth() error {
-	reader := bufio.NewReader(os.Stdin)
+	if !interactive() {
+		return errors.New("dropbox-auth needs a terminal")
+	}
 
 	appKey := strings.TrimSpace(dropboxAppKeyFlag)
 	if appKey == "" {
 		var err error
-		appKey, err = prompt(reader, "Dropbox app key: ")
+		appKey, err = prompt("Dropbox app key: ")
 		if err != nil {
 			return err
 		}
@@ -51,7 +48,7 @@ func runDropboxAuth() error {
 	appSecret := strings.TrimSpace(dropboxAppSecretFlag)
 	if appSecret == "" {
 		var err error
-		appSecret, err = prompt(reader, "Dropbox app secret: ")
+		appSecret, err = prompt("Dropbox app secret: ")
 		if err != nil {
 			return err
 		}
@@ -59,15 +56,15 @@ func runDropboxAuth() error {
 	}
 
 	authorizeURL := dropbox.AuthorizeURL(appKey)
-	fmt.Println()
-	fmt.Println("Visit this URL, approve access, and copy the code shown:")
-	fmt.Println(authorizeURL)
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Visit this URL, approve access, and copy the code shown:")
+	fmt.Fprintln(os.Stderr, authorizeURL)
 	if copyToClipboard(authorizeURL) {
-		fmt.Println("(copied to clipboard)")
+		fmt.Fprintln(os.Stderr, "(copied to clipboard)")
 	}
-	fmt.Println()
+	fmt.Fprintln(os.Stderr)
 
-	code, err := prompt(reader, "Paste the code here: ")
+	code, err := prompt("Paste the code here: ")
 	if err != nil {
 		return err
 	}
@@ -78,8 +75,8 @@ func runDropboxAuth() error {
 		return err
 	}
 
-	fmt.Println()
-	fmt.Println("Success. Add these to your app.env / prod.env:")
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintln(os.Stderr, "Success. Add these to your app.env / prod.env:")
 	fmt.Printf("DROPBOX_APP_KEY=%s\n", appKey)
 	fmt.Printf("DROPBOX_APP_SECRET=%s\n", appSecret)
 	fmt.Printf("DROPBOX_REFRESH_TOKEN=%s\n", refreshToken)

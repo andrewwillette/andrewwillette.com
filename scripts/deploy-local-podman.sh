@@ -1,13 +1,13 @@
 #!/bin/sh
-podman rm -f "$IMAGE_NAME" 2>/dev/null || true
+# Run the site in podman on http://localhost:8080, using the local nonprod.env.
+set -eu
+cd "$(dirname "$0")/.."
+
+IMAGE_NAME="andrewwillette.com-local"
 podman build -t "$IMAGE_NAME" .
-podman run -p 8080:80 \
-  -e AWS_ACCESS_KEY_ID="$AWS_ACCESS_KEY_ID" \
-  -e AWS_SECRET_ACCESS_KEY="$AWS_SECRET_ACCESS_KEY" \
+exec podman run --rm --replace --name "$IMAGE_NAME" -p 8080:80 \
+  -v "$PWD/nonprod.env:/app/nonprod.env:ro" \
+  -e AWS_ACCESS_KEY_ID \
+  -e AWS_SECRET_ACCESS_KEY \
   -e AWS_REGION=us-east-2 \
-  andrewwillette.com
-
-IMAGE_NAME="andrewwillette.com"
-
-
-
+  "$IMAGE_NAME"

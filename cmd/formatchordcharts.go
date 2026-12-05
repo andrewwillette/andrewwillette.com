@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
-	"strings"
 
 	"github.com/andrewwillette/andrewwillettedotcom/server/chordcharts"
 	"github.com/spf13/cobra"
@@ -30,15 +28,16 @@ formatting and exits with status 1 if there are any.
 With --stdin, a single chart is read from stdin and the formatted chart is
 written to stdout. No files are touched; this is meant for editor
 format-on-save.`,
-	Run: func(cmd *cobra.Command, args []string) {
-		run := runFormatChordCharts
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error {
 		if formatChordChartsStdin {
-			run = runFormatChordChartStdin
+			return runFormatChordChartStdin()
 		}
-		if err := run(); err != nil {
-			fmt.Fprintln(os.Stderr, "format-chord-charts failed:", err)
-			os.Exit(1)
+		dir, err := resolveChordChartsDir(formatChordChartsDirFlag)
+		if err != nil {
+			return err
 		}
+		return runFormatChordCharts(dir)
 	},
 }
 
@@ -58,52 +57,27 @@ func runFormatChordChartStdin() error {
 	return err
 }
 
-func runFormatChordCharts() error {
-	chordChartsDirFlag = formatChordChartsDirFlag
-	dir, err := resolveChordChartsDir()
+func runFormatChordCharts(dir string) error {
+	files, err := readChordFiles(dir)
 	if err != nil {
 		return err
 	}
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return fmt.Errorf("reading dir %q (set --dir or CHORD_CHARTS_DIR): %w", dir, err)
-	}
-
-	var changed []string
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(strings.ToLower(e.Name()), ".chord") {
+	var changed int
+	for _, f := range files {
+		formatted := chordcharts.FormatFile(f.raw)
+		if formatted == f.raw {
 			continue
 		}
-		path := filepath.Join(dir, e.Name())
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return fmt.Errorf("reading %s: %w", e.Name(), err)
+		changed++
+		if !formatChordChartsCheck {
+			if err := os.WriteFile(f.path, []byte(formatted), 0o644); err != nil {
+				return err
+			}
 		}
-		formatted := chordcharts.FormatFile(string(raw))
-		if formatted == string(raw) {
-			continue
-		}
-		changed = append(changed, e.Name())
-		if formatChordChartsCheck {
-			continue
-		}
-		if err := os.WriteFile(path, []byte(formatted), 0o644); err != nil {
-			return fmt.Errorf("writing %s: %w", e.Name(), err)
-		}
+		fmt.Println(f.path)
 	}
-
-	if formatChordChartsCheck {
-		for _, name := range changed {
-			fmt.Println("needs formatting:", name)
-		}
-		if len(changed) > 0 {
-			return fmt.Errorf("%d chord file(s) need formatting", len(changed))
-		}
-		return nil
+	if formatChordChartsCheck && changed > 0 {
+		return fmt.Errorf("%d chord file(s) need formatting", changed)
 	}
-	for _, name := range changed {
-		fmt.Println("formatted:", name)
-	}
-	fmt.Printf("%d chord file(s) formatted\n", len(changed))
 	return nil
 }

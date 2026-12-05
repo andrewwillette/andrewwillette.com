@@ -79,54 +79,68 @@ func chordChartChecksum(item ChordChartJSONObject) string {
 	return hex.EncodeToString(h[:])
 }
 
-// SyncChordCharts makes S3 match items exactly: charts whose content checksum
-// differs from (or is absent from) what's stored are uploaded, charts whose
-// checksum already matches are left alone, and any chart in S3 that isn't in
-// items is deleted.
-func SyncChordCharts(items []ChordChartJSONObject) (ChordChartSyncResult, error) {
-	var result ChordChartSyncResult
+// ChordChartPlan is the set of changes that would make S3 match the local
+// charts. Nothing happens until ApplyChordChartPlan.
+type ChordChartPlan struct {
+	ChordChartSyncResult
+	puts []ChordChartJSONObject
+}
 
+// PlanChordChartSync compares items with what's stored in S3: charts whose
+// checksum differs from (or is absent from) S3 are put, matching ones are left
+// alone, and any chart in S3 that isn't in items is deleted.
+func PlanChordChartSync(items []ChordChartJSONObject) (ChordChartPlan, error) {
 	existing, err := listChordChartsFromS3()
 	if err != nil {
-		return result, err
+		return ChordChartPlan{}, err
 	}
+	return planChordCharts(existing, items), nil
+}
+
+func planChordCharts(existing, items []ChordChartJSONObject) ChordChartPlan {
+	var plan ChordChartPlan
 	existingByURLVal := make(map[string]ChordChartJSONObject, len(existing))
 	for _, e := range existing {
 		existingByURLVal[e.URLVal] = e
 	}
-
-	client := getChordChartsS3Client()
 	seen := make(map[string]bool, len(items))
 	for _, item := range items {
 		seen[item.URLVal] = true
 		old, existed := existingByURLVal[item.URLVal]
-		if existed && chordChartChecksum(old) == chordChartChecksum(item) {
-			result.Unchanged = append(result.Unchanged, item.URLVal)
+		switch {
+		case existed && chordChartChecksum(old) == chordChartChecksum(item):
+			plan.Unchanged = append(plan.Unchanged, item.URLVal)
 			continue
+		case existed:
+			plan.Updated = append(plan.Updated, item.URLVal)
+		default:
+			plan.Added = append(plan.Added, item.URLVal)
 		}
-		if err := putChordChart(client, item); err != nil {
-			return result, fmt.Errorf("uploading %s: %w", item.URLVal, err)
-		}
-		if existed {
-			result.Updated = append(result.Updated, item.URLVal)
-		} else {
-			result.Added = append(result.Added, item.URLVal)
-		}
+		plan.puts = append(plan.puts, item)
 	}
-
 	for urlVal := range existingByURLVal {
-		if seen[urlVal] {
-			continue
+		if !seen[urlVal] {
+			plan.Deleted = append(plan.Deleted, urlVal)
 		}
-		if err := deleteChordChart(client, urlVal); err != nil {
-			return result, fmt.Errorf("deleting %s: %w", urlVal, err)
-		}
-		result.Deleted = append(result.Deleted, urlVal)
 	}
+	sort.Strings(plan.Deleted)
+	return plan
+}
 
-	log.Info().Msgf("Synced chord charts to S3: %d added, %d updated, %d unchanged, %d deleted",
-		len(result.Added), len(result.Updated), len(result.Unchanged), len(result.Deleted))
-	return result, nil
+// ApplyChordChartPlan carries out a plan. Uploads happen before deletes.
+func ApplyChordChartPlan(plan ChordChartPlan) error {
+	client := getChordChartsS3Client()
+	for _, item := range plan.puts {
+		if err := putChordChart(client, item); err != nil {
+			return fmt.Errorf("uploading %s: %w", item.URLVal, err)
+		}
+	}
+	for _, urlVal := range plan.Deleted {
+		if err := deleteChordChart(client, urlVal); err != nil {
+			return fmt.Errorf("deleting %s: %w", urlVal, err)
+		}
+	}
+	return nil
 }
 
 func putChordChart(client *s3.Client, item ChordChartJSONObject) error {

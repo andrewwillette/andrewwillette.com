@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"net/http"
 	"path/filepath"
 	"runtime"
@@ -63,7 +64,7 @@ var (
 )
 
 // StartServer starts the Echo server. Pass sslEnabled=true in production to
-// enable AutoTLS; false runs plain HTTP on port 80.
+// enable AutoTLS; false runs plain HTTP on HTTP_PORT.
 func StartServer(sslEnabled bool) {
 	if err := traffic.RestoreFromS3IfEmpty(config.C.TrafficDBPath); err != nil {
 		zlog.Error().Err(err).Msg("failed to restore traffic database from S3")
@@ -71,7 +72,9 @@ func StartServer(sslEnabled bool) {
 	if err := traffic.InitDB(config.C.TrafficDBPath); err != nil {
 		zlog.Error().Err(err).Msg("failed to initialize traffic database")
 	}
-	traffic.StartBackupJob()
+	if config.C.BackgroundJobsEnabled {
+		traffic.StartBackupJob()
+	}
 
 	e := echo.New()
 	e.HideBanner = true
@@ -94,8 +97,10 @@ func StartServer(sslEnabled bool) {
 	aws.UpdateSheetMusicCache()
 	aws.UpdateShowsCache()
 	go aws.UpdateAudioCacheOnPresignExpiry()
-	aws.StartSQSPoller()
-	aws.StartSheetMusicLinkRefreshJob()
+	if config.C.BackgroundJobsEnabled {
+		aws.StartSQSPoller()
+		aws.StartSheetMusicLinkRefreshJob()
+	}
 
 	const (
 		readTimeout  = 10 * time.Second
@@ -132,7 +137,7 @@ func StartServer(sslEnabled bool) {
 		e.Logger.Fatal(e.StartAutoTLS(":443"))
 	} else {
 		s := &http.Server{
-			Addr:         ":80",
+			Addr:         fmt.Sprintf(":%d", config.C.HTTPPort),
 			ReadTimeout:  readTimeout,
 			WriteTimeout: writeTimeout,
 			IdleTimeout:  idleTimeout,

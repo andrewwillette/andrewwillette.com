@@ -1,13 +1,10 @@
 package cmd
 
 import (
-	"bufio"
 	"fmt"
-	"os"
-	"strings"
+	"time"
 
 	"github.com/andrewwillette/andrewwillettedotcom/aws"
-	"github.com/rs/zerolog/log"
 	"github.com/spf13/cobra"
 )
 
@@ -19,13 +16,10 @@ var (
 )
 
 var uploadShowCmd = &cobra.Command{
-	Use:   "upload-show",
-	Short: "Upload a show (title + description) to S3",
-	Run: func(cmd *cobra.Command, args []string) {
-		if err := runUploadShow(); err != nil {
-			log.Fatal().Err(err).Msg("upload-show failed")
-		}
-	},
+	Use:     "upload-show",
+	Short:   "Upload a show (title + description) to S3",
+	PreRunE: requireConfig,
+	RunE:    func(cmd *cobra.Command, args []string) error { return runUploadShow(cmd) },
 }
 
 func init() {
@@ -36,56 +30,29 @@ func init() {
 	rootCmd.AddCommand(uploadShowCmd)
 }
 
-func runUploadShow() error {
-	reader := bufio.NewReader(os.Stdin)
-
-	title := strings.TrimSpace(showTitleFlag)
-	if title == "" {
-		var err error
-		title, err = prompt(reader, "Show title: ")
+func runUploadShow(cmd *cobra.Command) error {
+	fields := []struct {
+		flag, label string
+		value       *string
+		required    bool
+	}{
+		{"title", "Show title: ", &showTitleFlag, true},
+		{"date", "Show date (YYYY-MM-DD): ", &showDateFlag, true},
+		{"time", "Show time (e.g. 8:00pm-10:00pm): ", &showTimeFlag, false},
+		{"description", "Show description: ", &showDescriptionFlag, false},
+	}
+	for _, f := range fields {
+		v, err := promptMissing(*f.value, cmd.Flags().Changed(f.flag), f.label)
 		if err != nil {
 			return err
 		}
-		title = strings.TrimSpace(title)
-	}
-	if title == "" {
-		return fmt.Errorf("title is required")
-	}
-
-	date := strings.TrimSpace(showDateFlag)
-	if date == "" {
-		var err error
-		date, err = prompt(reader, "Show date (YYYY-MM-DD): ")
-		if err != nil {
-			return err
+		if v == "" && f.required {
+			return fmt.Errorf("--%s is required", f.flag)
 		}
-		date = strings.TrimSpace(date)
+		*f.value = v
 	}
-
-	showTime := strings.TrimSpace(showTimeFlag)
-	if showTime == "" {
-		var err error
-		showTime, err = prompt(reader, "Show time (e.g. 8:00pm-10:00pm): ")
-		if err != nil {
-			return err
-		}
-		showTime = strings.TrimSpace(showTime)
+	if _, err := time.Parse(time.DateOnly, showDateFlag); err != nil {
+		return fmt.Errorf("--date must be YYYY-MM-DD, got %q", showDateFlag)
 	}
-
-	description := strings.TrimSpace(showDescriptionFlag)
-	if description == "" {
-		var err error
-		description, err = prompt(reader, "Show description: ")
-		if err != nil {
-			return err
-		}
-		description = strings.TrimSpace(description)
-	}
-
-	log.Info().Msgf("Uploading show: title=%q date=%q time=%q", title, date, showTime)
-	if err := aws.PutShowJSON(title, date, showTime, description); err != nil {
-		return err
-	}
-	log.Info().Msg("Upload complete")
-	return nil
+	return aws.PutShowJSON(showTitleFlag, showDateFlag, showTimeFlag, showDescriptionFlag)
 }

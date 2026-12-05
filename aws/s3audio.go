@@ -28,6 +28,11 @@ type S3Song struct {
 	Key          string
 }
 
+// AudioKey is the S3 key a local audio file is uploaded to.
+func AudioKey(filePath string) string {
+	return filepath.Join(webCfg.C.AudioS3BucketPrefix, filepath.Base(filePath))
+}
+
 func UploadAudioToS3(filePath string) error {
 	log.Debug().Msgf("Uploading audio file %s to S3...", filePath)
 
@@ -39,7 +44,7 @@ func UploadAudioToS3(filePath string) error {
 	}
 	defer file.Close()
 
-	key := filepath.Join(webCfg.C.AudioS3BucketPrefix, filepath.Base(filePath))
+	key := AudioKey(filePath)
 	contentType := "audio/mpeg"
 	if strings.HasSuffix(filePath, ".wav") {
 		contentType = "audio/wav"
@@ -99,7 +104,7 @@ func UploadAudioImageToS3(filePath string) error {
 	}
 	defer file.Close()
 
-	key := filepath.Join(webCfg.C.AudioS3BucketPrefix, filepath.Base(filePath))
+	key := AudioKey(filePath)
 
 	uploader := manager.NewUploader(client)
 
@@ -142,7 +147,7 @@ func GetAudioFromS3() ([]S3Song, error) {
 		}
 		key := *item.Key
 		filetype := wavOrPng(key)
-		audioTitle := formatAudioTitle(key)
+		audioTitle := FormatAudioTitle(key)
 		log.Debug().Msgf("item.Key: %s, audioTitle: %s", key, audioTitle)
 
 		itemUrl, err := getPresignedURL(key)
@@ -210,7 +215,7 @@ func wavOrPng(key string) string {
 	return ""
 }
 
-func formatAudioTitle(filePath string) string {
+func FormatAudioTitle(filePath string) string {
 	base := filepath.Base(filePath)
 	name := strings.TrimSuffix(base, filepath.Ext(base))
 	name = strings.ReplaceAll(name, "_", " ")

@@ -15,29 +15,30 @@ var uploadImages bool
 var keepImages bool
 
 var generateImagesCmd = &cobra.Command{
-	Use:   "generate-images",
-	Short: "Generate cover art images for all audio files",
-	Long:  `Generates per-song cover art images by overlaying song titles on the base album image. Use --upload to also upload to S3.`,
-	Run: func(cmd *cobra.Command, args []string) {
+	Use:     "generate-images",
+	Short:   "Generate cover art images for all audio files",
+	Long:    `Generates per-song cover art images by overlaying song titles on the base album image. Use --upload to also upload to S3.`,
+	PreRunE: requireConfig,
+	RunE: func(cmd *cobra.Command, args []string) error {
 		keys, err := aws.GetAudioKeysFromS3()
 		if err != nil {
-			log.Fatal().Err(err).Msg("Failed to fetch audio keys from S3")
+			return err
 		}
 
 		if len(keys) == 0 {
 			log.Info().Msg("No audio files found in S3")
-			return
+			return nil
 		}
 
 		log.Info().Msgf("Found %d audio files in S3", len(keys))
 
 		if err := images.GenerateSongCoverArt(keys); err != nil {
-			log.Fatal().Err(err).Msg("Failed to generate images")
+			return err
 		}
 
 		if uploadImages {
 			if err := uploadGeneratedImages(); err != nil {
-				log.Fatal().Err(err).Msg("Failed to upload images to S3")
+				return err
 			}
 			if !keepImages {
 				if err := cleanupGeneratedImages(); err != nil {
@@ -46,7 +47,7 @@ var generateImagesCmd = &cobra.Command{
 			}
 		}
 
-		log.Info().Msg("Image generation complete!")
+		return nil
 	},
 }
 

@@ -9,20 +9,26 @@ import (
 
 var C Config
 
-// Set at build time via ldflags: -ldflags "-X github.com/andrewwillette/andrewwillettedotcom/config.buildTimePassword=xxx"
-var buildTimePassword string
-
 const defaultConfigDir = "/.config/andrewwillette.com"
 
-func init() {
+// Load reads the config into C. Commands that need no config never call it.
+func Load() error {
 	res, err := LoadDefaultConfig(".")
 	if err != nil {
-		log.Error().Msgf("Error loading config: %v", err)
+		return err
 	}
 	C = res
+	return nil
 }
 
 type Config struct {
+	// BackgroundJobsEnabled runs the jobs that consume or write shared
+	// production state: the SQS poller (which deletes the messages it reads),
+	// the sheet music link refresh and the traffic backup. Defaults to true
+	// only when ENV=PROD.
+	BackgroundJobsEnabled bool `mapstructure:"BACKGROUND_JOBS_ENABLED"`
+	// HTTPPort is the plain-HTTP port used when TLS is off.
+	HTTPPort                  int    `mapstructure:"HTTP_PORT"`
 	PProfEnabled              bool   `mapstructure:"PPROF_ENABLED"`
 	LogLevel                  string `mapstructure:"LOG_LEVEL"`
 	LogConsole                bool   `mapstructure:"LOG_CONSOLE"`
@@ -68,23 +74,30 @@ func LoadDefaultConfig(fallbackpath string) (config Config, err error) {
 		configName = "prod"
 	}
 
-	log.Info().Msgf("config: ENV=%q, looking for %s.env", envVal, configName)
+	log.Debug().Msgf("config: ENV=%q, looking for %s.env", envVal, configName)
 
 	viper.SetConfigName(configName)
 	viper.SetConfigType("env")
 	viper.AutomaticEnv()
+	viper.SetDefault("BACKGROUND_JOBS_ENABLED", envVal == "PROD")
+	viper.SetDefault("HTTP_PORT", 80)
+	// Bound explicitly so it can come from the environment alone, without an
+	// entry in the .env file.
+	if err := viper.BindEnv("PERSONAL_WEBSITE_PASSWORD"); err != nil {
+		return config, err
+	}
 
 	var readErr error
 	home, herr := os.UserHomeDir()
 	if herr == nil {
 		configDir := home + defaultConfigDir
-		log.Info().Msgf("config: trying %s/%s.env", configDir, configName)
+		log.Debug().Msgf("config: trying %s/%s.env", configDir, configName)
 		viper.AddConfigPath(configDir)
 		readErr = viper.ReadInConfig()
 	}
 
 	if readErr != nil || herr != nil {
-		log.Info().Msgf("config: trying fallback %s/%s.env", fallbackpath, configName)
+		log.Debug().Msgf("config: trying fallback %s/%s.env", fallbackpath, configName)
 		viper.AddConfigPath(fallbackpath)
 		readErr = viper.ReadInConfig()
 	}
@@ -93,15 +106,10 @@ func LoadDefaultConfig(fallbackpath string) (config Config, err error) {
 		return config, readErr
 	}
 
-	log.Info().Msgf("config: loaded from %s", viper.ConfigFileUsed())
+	log.Debug().Msgf("config: loaded from %s", viper.ConfigFileUsed())
 
 	if err = viper.Unmarshal(&config); err != nil {
 		return config, err
-	}
-
-	if buildTimePassword != "" {
-		log.Info().Msg("config: using build-time password")
-		config.AdminPassword = buildTimePassword
 	}
 
 	// Default traffic DB path
@@ -113,7 +121,7 @@ func LoadDefaultConfig(fallbackpath string) (config Config, err error) {
 		}
 	}
 
-	log.Info().Msgf("config: AdminPassword set=%v", config.AdminPassword != "")
+	log.Debug().Msgf("config: AdminPassword set=%v", config.AdminPassword != "")
 
 	return config, nil
 }

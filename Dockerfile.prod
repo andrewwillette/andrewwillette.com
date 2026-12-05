@@ -12,11 +12,10 @@ RUN go mod download
 
 COPY . .
 
-ARG ADMIN_PASSWORD
 # timetzdata embeds the zone database (keyofday loads America/Chicago at
 # init), since the runtime image has no /usr/share/zoneinfo.
 RUN GOARCH=amd64 GOOS=linux CGO_ENABLED=0 go build -tags timetzdata \
-    -ldflags "-s -w -X github.com/andrewwillette/andrewwillettedotcom/config.buildTimePassword=${ADMIN_PASSWORD}" \
+    -ldflags "-s -w" \
     -o andrewwillettedotcom .
 
 # Runtime stage: only the binary, the files it reads from disk, and prod

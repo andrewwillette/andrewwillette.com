@@ -1,11 +1,7 @@
 package main
 
-import (
-	"github.com/andrewwillette/andrewwillettedotcom/cmd"
-	"github.com/andrewwillette/andrewwillettedotcom/log"
-)
+import "github.com/andrewwillette/andrewwillettedotcom/cmd"
 
 func main() {
-	log.Configure()
 	cmd.Execute()
 }

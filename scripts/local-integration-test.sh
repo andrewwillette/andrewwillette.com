@@ -1,7 +1,10 @@
 #!/bin/sh
 set -e
 
-PORT=80
+cd "$(dirname "$0")/.."
+
+# Not 80, so a server that is already running can't be tested by mistake.
+PORT="${PORT:-18080}"
 SERVER_PID=""
 
 cleanup() {
@@ -23,12 +26,20 @@ print_integration_test_message "Building application..."
 go build -o andrewwillettedotcom .
 
 print_integration_test_message "Starting server on port $PORT..."
-./andrewwillettedotcom serve &
+if curl -s -o /dev/null "http://localhost:$PORT/"; then
+    print_integration_test_message "ERROR: something is already listening on port $PORT"
+    exit 1
+fi
+HTTP_PORT="$PORT" BACKGROUND_JOBS_ENABLED=false ./andrewwillettedotcom serve &
 SERVER_PID=$!
 
 # Wait for server to be ready
 print_integration_test_message "Waiting for server to start..."
 for i in $(seq 1 30); do
+    if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+        print_integration_test_message "ERROR: Server exited during startup"
+        exit 1
+    fi
     if curl -s -o /dev/null -w "" "http://localhost:$PORT/" 2>/dev/null; then
         print_integration_test_message "Server is ready"
         break
@@ -70,6 +81,11 @@ test_endpoint "/key-of-the-day" 200 "Key of the day"
 test_endpoint "/static/main.css" 200 "CSS file"
 test_endpoint "/static/fuzzysearch.js" 200 "Fuzzy search JS"
 test_endpoint "/robots.txt" 200 "Robots.txt"
+
+if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    print_integration_test_message "ERROR: Server died during the tests"
+    FAILED=1
+fi
 
 echo ""
 if [ "$FAILED" -eq 0 ]; then

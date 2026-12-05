@@ -15,6 +15,8 @@ type FileMetadata struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	PathLower string `json:"path_lower"`
+	// PathDisplay is the path with its original casing.
+	PathDisplay string `json:"path_display"`
 }
 
 // GetMetadata looks up a file by its stable Dropbox ID (or path).
@@ -36,58 +38,43 @@ func (c *Client) GetMetadata(ctx context.Context, pathOrID string) (*FileMetadat
 
 // ListFolder lists all files (non-recursively) directly under folderPath, following pagination.
 func (c *Client) ListFolder(ctx context.Context, folderPath string) ([]FileMetadata, error) {
-	var page struct {
+	return c.listFolder(ctx, folderPath, false)
+}
+
+// ListFolderRecursive lists all files under folderPath, following pagination.
+func (c *Client) ListFolderRecursive(ctx context.Context, folderPath string) ([]FileMetadata, error) {
+	return c.listFolder(ctx, folderPath, true)
+}
+
+func (c *Client) listFolder(ctx context.Context, folderPath string, recursive bool) ([]FileMetadata, error) {
+	type listing struct {
 		Entries []struct {
-			Tag       string `json:".tag"`
-			ID        string `json:"id"`
-			Name      string `json:"name"`
-			PathLower string `json:"path_lower"`
+			Tag string `json:".tag"`
+			FileMetadata
 		} `json:"entries"`
 		Cursor  string `json:"cursor"`
 		HasMore bool   `json:"has_more"`
 	}
 
 	var files []FileMetadata
-
-	err := c.rpc(ctx, "/files/list_folder", map[string]interface{}{
-		"path": folderPath,
-	}, &page)
-	if err != nil {
-		return nil, err
-	}
-	for _, e := range page.Entries {
-		if e.Tag == "file" {
-			files = append(files, FileMetadata{ID: e.ID, Name: e.Name, PathLower: e.PathLower})
-		}
-	}
-
-	for page.HasMore {
-		var cont struct {
-			Entries []struct {
-				Tag       string `json:".tag"`
-				ID        string `json:"id"`
-				Name      string `json:"name"`
-				PathLower string `json:"path_lower"`
-			} `json:"entries"`
-			Cursor  string `json:"cursor"`
-			HasMore bool   `json:"has_more"`
-		}
-		err := c.rpc(ctx, "/files/list_folder/continue", map[string]interface{}{
-			"cursor": page.Cursor,
-		}, &cont)
-		if err != nil {
+	endpoint := "/files/list_folder"
+	req := map[string]interface{}{"path": folderPath, "recursive": recursive}
+	for {
+		var page listing
+		if err := c.rpc(ctx, endpoint, req, &page); err != nil {
 			return nil, err
 		}
-		for _, e := range cont.Entries {
+		for _, e := range page.Entries {
 			if e.Tag == "file" {
-				files = append(files, FileMetadata{ID: e.ID, Name: e.Name, PathLower: e.PathLower})
+				files = append(files, e.FileMetadata)
 			}
 		}
-		page.HasMore = cont.HasMore
-		page.Cursor = cont.Cursor
+		if !page.HasMore {
+			return files, nil
+		}
+		endpoint = "/files/list_folder/continue"
+		req = map[string]interface{}{"cursor": page.Cursor}
 	}
-
-	return files, nil
 }
 
 // GetOrCreateSharedLink returns the current shareable URL for a file, creating
