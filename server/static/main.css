@@ -60,14 +60,13 @@ a:hover {
 }
 
 #sheet-music-page li {
-    font-size: 2rem;
+    font-size: 1.5rem;
+    font-weight: bold;
     padding: 1rem;
 }
 
 #sheet-music-page ul {
-    text-align: left;
     list-style-type: none;
-    padding: 1rem;
 }
 
 #home-page {
@@ -439,6 +438,6 @@ footer {
     font-weight: bold;
 }
 
-#sheet-music-page .fuzzy-search {
-    margin: 1.5rem auto 0 auto;
+#sheet-music-description {
+    padding: 0 2.5rem;
 }
