@@ -118,6 +118,16 @@ func TestRenderBodyPreservesLineText(t *testing.T) {
 	}
 }
 
+func TestRenderBodyMinorKeyChange(t *testing.T) {
+	html := string(RenderBody("B (-> vi):\ni  |  bVII  |"))
+	if !strings.Contains(html, `<span class="modulation" data-numeral="vi" data-degree="6" data-quality="m">vi</span>`) {
+		t.Errorf("expected minor modulation span in label, got: %s", html)
+	}
+	if strings.Count(html, `data-tonic="6"`) != 2 {
+		t.Errorf("expected chords after the minor key change to have tonic 6, got: %s", html)
+	}
+}
+
 func TestRenderBodyWrapsTimeSignatures(t *testing.T) {
 	line := "I     |  2/4 V  |  I     |"
 	html := string(RenderBody(line))
@@ -137,21 +147,25 @@ func TestParseModulation(t *testing.T) {
 	cases := []struct {
 		label, degree string
 		ok, wantErr   bool
+		minor         bool
 	}{
-		{"B (-> IV):", "4", true, false},
-		{"B part (->bVII):", "b7", true, false},
-		{"Bridge ( -> #IV ):", "#4", true, false},
-		{"A part:", "", false, false},
-		{"B (-> iv):", "", true, true},
-		{"B (-> IV7):", "", true, true},
-		{"B (-> D):", "", true, true},
-		{"B -> IV:", "", true, true},
+		{"B (-> IV):", "4", true, false, false},
+		{"B part (->bVII):", "b7", true, false, false},
+		{"Bridge ( -> #IV ):", "#4", true, false, false},
+		{"A part:", "", false, false, false},
+		{"B (-> iv):", "4", true, false, true},
+		{"Chorus (->i):", "1", true, false, true},
+		{"B (->bvii):", "b7", true, false, true},
+		{"B (-> IV7):", "", true, true, false},
+		{"B (-> D):", "", true, true, false},
+		{"B -> IV:", "", true, true, false},
 	}
 	for _, c := range cases {
 		t.Run(c.label, func(t *testing.T) {
-			degree, _, ok, err := parseModulation(c.label)
-			if ok != c.ok || (err != nil) != c.wantErr || degree != c.degree {
-				t.Errorf("parseModulation(%q) = %q, %v, %v; want %q, %v, err %v", c.label, degree, ok, err, c.degree, c.ok, c.wantErr)
+			degree, minor, _, ok, err := parseModulation(c.label)
+			if ok != c.ok || (err != nil) != c.wantErr || degree != c.degree || minor != c.minor {
+				t.Errorf("parseModulation(%q) = %q, minor=%v, %v, %v; want %q, minor=%v, %v, err %v",
+					c.label, degree, minor, ok, err, c.degree, c.minor, c.ok, c.wantErr)
 			}
 		})
 	}

@@ -1,0 +1,21 @@
+Title: Loser
+Artist: Grateful Dead
+Key: G
+Time: 4/4
+Notes: This is a complicated progression. The verse is in A minor dorian, meaning the "root" is the second degree of the standard major scale starting on G. Minor keys are normally ionion, starting on the 6th scale degree. All that confusing stuff aside, A is still the tonal center.
+---
+Verse:
+ii7       | I       | IV   | V7   | V7   |
+IV        | vi7     | ii7  | ii7  |
+ii7       | IV I    | vi7  | V    | V    |
+IV IV/III | ii7 I   | ii6  | ii6  | ii6  | ii6  |
+
+
+Chorus (->II):
+bVII      | IV      | I    | I    |
+bVII      | IV      | I    | I    |
+bVII      | IV      | I    | I    |
+(->I):
+IV IV/III | ii7 I   | V    | V    |
+ii6       | ii6     | ii6  | ii6  |
+

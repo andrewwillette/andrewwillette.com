@@ -70,9 +70,10 @@
       }
       if (!node.classList) return;
       // A key change target in a section label, e.g. the "IV" in
-      // "B (-> IV):", shown as the new key's letter.
+      // "B (-> IV):", shown as the new key's letter ("m" added for a minor
+      // target like "(-> i)").
       if (node.classList.contains("modulation")) {
-        node.textContent = key === "numerals" ? node.dataset.numeral : toLetterChord(key, node.dataset.degree, "");
+        node.textContent = key === "numerals" ? node.dataset.numeral : toLetterChord(key, node.dataset.degree, node.dataset.quality || "");
         return;
       }
       if (!node.classList.contains("chord")) return;

@@ -142,7 +142,7 @@ func Validate(p ParsedChordFile) []string {
 		}
 		if isSectionLabel(line) {
 			// e.g. "A part:" or "B (-> IV):"
-			if _, _, _, err := parseModulation(line); err != nil {
+			if _, _, _, _, err := parseModulation(line); err != nil {
 				errs = append(errs, fmt.Sprintf("line %d has an invalid key change (%s): %q", i+1, err, line))
 			}
 			continue

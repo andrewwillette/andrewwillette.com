@@ -21,7 +21,7 @@ var (
 	// Modulation marker in a section label, e.g. "B (-> IV):". The section's
 	// numerals count from that degree of the chart's key instead.
 	modulationRe       = regexp.MustCompile(`\(\s*->\s*([^)]*?)\s*\)`)
-	modulationTargetRe = regexp.MustCompile(`^([b#]?)(VII|VI|V|IV|III|II|I)$`)
+	modulationTargetRe = regexp.MustCompile(`^([b#]?)(VII|VI|V|IV|III|II|I|vii|vi|v|iv|iii|ii|i)$`)
 
 	romanDegrees = map[string]int{"I": 1, "II": 2, "III": 3, "IV": 4, "V": 5, "VI": 6, "VII": 7}
 )
@@ -69,37 +69,44 @@ func isSectionLabel(line string) bool {
 }
 
 // parseModulation returns the degree a section label modulates to, e.g. "4"
-// for "B (-> IV):", and the [start, end) of the target numeral within the
-// label. ok is false when the label has no "->" marker. err is set when it
-// has one that doesn't name an uppercase numeral, since the new key is
-// always a major key.
-func parseModulation(label string) (degree string, loc []int, ok bool, err error) {
+// for "B (-> IV):", whether the new key is minor (a lowercase numeral, e.g.
+// "(-> i)" or "(-> vi)"), and the [start, end) of the target numeral within
+// the label. ok is false when the label has no "->" marker. err is set when
+// it has one that doesn't name a numeral.
+func parseModulation(label string) (degree string, minor bool, loc []int, ok bool, err error) {
 	m := modulationRe.FindStringSubmatchIndex(label)
 	if m == nil {
 		if strings.Contains(label, "->") {
-			return "", nil, true, fmt.Errorf("key change must be written like \"(-> IV)\"")
+			return "", false, nil, true, fmt.Errorf("key change must be written like \"(-> IV)\"")
 		}
-		return "", nil, false, nil
+		return "", false, nil, false, nil
 	}
 	target := label[m[2]:m[3]]
 	t := modulationTargetRe.FindStringSubmatch(target)
 	if t == nil {
-		return "", nil, true, fmt.Errorf("key change target %q must be an uppercase numeral with an optional b or #, such as IV or bVII", target)
+		return "", false, nil, true, fmt.Errorf("key change target %q must be a numeral with an optional b or #, such as IV, bVII, or i", target)
 	}
-	return fmt.Sprintf("%s%d", t[1], romanDegrees[t[2]]), []int{m[2], m[3]}, true, nil
+	upper := strings.ToUpper(t[2])
+	return fmt.Sprintf("%s%d", t[1], romanDegrees[upper]), upper != t[2], []int{m[2], m[3]}, true, nil
 }
 
 // renderSectionLabel escapes a section label, wrapping a key change target
-// in <span class="modulation"> so the key picker can spell it as a letter.
+// in <span class="modulation"> so the key picker can spell it as a letter
+// (with "m" for a minor key, via data-quality).
 func renderSectionLabel(line string) string {
-	degree, loc, ok, err := parseModulation(line)
+	degree, minor, loc, ok, err := parseModulation(line)
 	if !ok || err != nil {
 		return template.HTMLEscapeString(line)
 	}
+	quality := ""
+	if minor {
+		quality = ` data-quality="m"`
+	}
 	return template.HTMLEscapeString(line[:loc[0]]) +
-		fmt.Sprintf(`<span class="modulation" data-numeral="%s" data-degree="%s">%s</span>`,
+		fmt.Sprintf(`<span class="modulation" data-numeral="%s" data-degree="%s"%s>%s</span>`,
 			template.HTMLEscapeString(line[loc[0]:loc[1]]),
 			template.HTMLEscapeString(degree),
+			quality,
 			template.HTMLEscapeString(line[loc[0]:loc[1]])) +
 		template.HTMLEscapeString(line[loc[1]:])
 }
@@ -217,7 +224,7 @@ func RenderBody(body string) template.HTML {
 			out[i] = renderChordLine(line, tonic)
 		} else if isSectionLabel(line) {
 			tonic = ""
-			if degree, _, ok, err := parseModulation(line); ok && err == nil {
+			if degree, _, _, ok, err := parseModulation(line); ok && err == nil {
 				tonic = degree
 			}
 			out[i] = renderSectionLabel(line)

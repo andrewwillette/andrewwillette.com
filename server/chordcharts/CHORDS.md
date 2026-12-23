@@ -284,7 +284,8 @@ section. `C (-> V):` after `B (-> IV):` goes to the V of the chart's key.
 |------------------------|--------|----------------------------------------------------------|
 | `B (-> IV):`           | yes    |                                                          |
 | `B part (->bVII):`     | yes    | Spaces around `->` are optional. `b` and `#` are allowed. |
-| `B (-> iv):`           | no     | The new key is always major, so the numeral must be uppercase. |
+| `B (-> vi):`           | yes    | Lowercase goes to a minor key.                           |
+| `Chorus (->i):`        | yes    | In a major chart, the parallel minor.                    |
 | `B (-> IV7):`          | no     | The target is a key, not a chord, so it takes no suffix. |
 | `B (-> D):`            | no     | Use a numeral, so the change follows the picker.         |
 | `B -> IV:`             | no     | The parentheses are required.                            |
@@ -292,14 +293,23 @@ section. `C (-> V):` after `B (-> IV):` goes to the V of the chart's key.
 `sync-chord-charts` rejects any label containing `->` that isn't written as
 `(-> NUMERAL)`.
 
-A key change always lands on a major key. To change to a minor key, mark the
-relative major and chart the section from it, with `vi` as home.
+### Minor keys
+
+The target's case sets the new key's quality, like a chord: `(-> IV)` goes to
+a major key, `(-> vi)` or `(-> i)` to a minor one. Either way, the section's
+numerals count from the new tonic's major scale, the same as a minor-key chart,
+so a minor section's home chord is `i` and its flat seventh is `bVII`. In a
+letter key, the label gets an `m` (`B (-> F#m):` for `(-> vi)` in A).
+
+A minor chart such as `Key: Am` can go to the parallel major with `(-> I)`
+and back with `(-> i)`, or simply with a label that has no marker.
 
 ### How it looks on the page
 
 In `Numerals` mode the label shows the numeral as written (`B (-> IV):`). In a
 letter key, the picker replaces it with the new key's letter (`B (-> D):` in
-A).
+A), plus an `m` when the target is a minor key (`B (-> iv):` becomes
+`B (-> F#m):` in A).
 
 ### Deploying
 
