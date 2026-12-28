@@ -1,90 +1,233 @@
 {{define "content"}}
 <div id="admin-page">
     <h1>Traffic Stats</h1>
-    <p>Total requests tracked: {{.TotalCount}}</p>
+
+    <h2>Overview</h2>
+    <div class="stat-grid">
+        {{range .Insights.Stats}}
+        <div class="stat-card">
+            <div class="stat-label">{{.Label}}</div>
+            <div class="stat-value">{{.Value}}</div>
+            {{if .Hint}}<div class="stat-hint">{{.Hint}}</div>{{end}}
+        </div>
+        {{end}}
+    </div>
+
+    <h3>What's Going On</h3>
+    <ul class="insights-list">
+        {{range .Insights.Highlights}}
+        <li>{{.}}</li>
+        {{end}}
+    </ul>
+
+    <h2>Traffic - Last 14 Days (UTC)</h2>
+    {{if gt .Insights.DailyMax 0}}
+    <p class="section-note">Peak day: {{.Insights.DailyMax}} requests. Hover a bar for its date and count.</p>
+    <div class="traffic-chart" role="img" aria-label="Requests per day over the last 14 days">
+        {{range .Insights.Daily}}
+        <div class="chart-col{{if .IsToday}} is-today{{end}}" title="{{.Date}}: {{.Count}} requests">
+            <div class="chart-count">{{if .Count}}{{.Count}}{{end}}</div>
+            <div class="chart-bar-track">
+                <div class="chart-bar" style="height: {{.BarHeight}}%"></div>
+            </div>
+            <div class="chart-label">{{if .ShowLabel}}{{.Label}}{{end}}</div>
+        </div>
+        {{end}}
+    </div>
+    {{else}}
+    <p>No traffic recorded in the last 14 days.</p>
+    {{end}}
+
+    <h2>Traffic Sources</h2>
+    <div class="panels-grid">
+        <section class="panel">
+            <h3>Top Pages</h3>
+            {{if .Insights.TopPaths}}
+            <table class="insights-table">
+                <thead>
+                    <tr>
+                        <th>Path</th>
+                        <th>Requests</th>
+                        <th>Share</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{range .Insights.TopPaths}}
+                    <tr>
+                        <td class="mono">{{.Path}}</td>
+                        <td class="num">{{.Count}}</td>
+                        <td class="share"><div class="bar-track"><div class="bar-fill" style="width: {{.Percent}}%"></div></div><span>{{.Percent}}%</span></td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+            {{else}}
+            <p>No traffic recorded yet.</p>
+            {{end}}
+        </section>
+
+        <section class="panel">
+            <h3>Clients</h3>
+            {{if .Insights.TopClients}}
+            <table class="insights-table">
+                <thead>
+                    <tr>
+                        <th>Client</th>
+                        <th>Type</th>
+                        <th>Requests</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{range .Insights.TopClients}}
+                    <tr>
+                        <td class="client-cell" title="{{.UserAgent}}">{{.Display}}</td>
+                        <td><span class="badge badge-{{.Category}}">{{.Category}}</span></td>
+                        <td class="num">{{.Count}}</td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+            {{else}}
+            <p>No traffic recorded yet.</p>
+            {{end}}
+        </section>
+
+        <section class="panel">
+            <h3>Top IPs</h3>
+            {{if .Insights.TopIPs}}
+            <table class="insights-table">
+                <thead>
+                    <tr>
+                        <th>IP</th>
+                        <th>Requests</th>
+                        <th>Last Seen</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{range .Insights.TopIPs}}
+                    <tr>
+                        <td class="mono">{{.IP}}{{if .Local}} <span class="badge badge-Local">local</span>{{end}}</td>
+                        <td class="num">{{.Count}}</td>
+                        <td class="time-cell">{{if .Last.IsZero}}-{{else}}{{.Last.Format "01-02 15:04"}}{{end}}</td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+            {{else}}
+            <p>No traffic recorded yet.</p>
+            {{end}}
+        </section>
+
+        <section class="panel">
+            <h3>Referrers</h3>
+            {{if .Insights.Referrers}}
+            <table class="insights-table">
+                <thead>
+                    <tr>
+                        <th>Source</th>
+                        <th>Requests</th>
+                        <th>Share</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{range .Insights.Referrers}}
+                    <tr>
+                        <td class="mono">{{.Source}}</td>
+                        <td class="num">{{.Count}}</td>
+                        <td class="share"><div class="bar-track"><div class="bar-fill" style="width: {{.Percent}}%"></div></div><span>{{.Percent}}%</span></td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+            {{else}}
+            <p>No external referrers recorded.</p>
+            {{end}}
+        </section>
+    </div>
 
     <h2>Security</h2>
-
-    <h3>Failed Auth Attempts ({{len .FailedAuths}} IPs)</h3>
-    {{if .FailedAuths}}
-    <table class="failed-auth-table">
-        <thead>
-            <tr>
-                <th>IP</th>
-                <th>Attempts</th>
-                <th>Last Attempt</th>
-            </tr>
-        </thead>
-        <tbody>
-            {{range .FailedAuths}}
-            <tr>
-                <td>{{.IP}}</td>
-                <td>{{.Count}}</td>
-                <td>{{.Last.Format "2006-01-02 15:04:05"}}</td>
-            </tr>
+    <div class="panels-grid">
+        <section class="panel">
+            <h3>Failed Auth Attempts ({{len .FailedAuths}} IPs)</h3>
+            {{if .FailedAuths}}
+            <table class="failed-auth-table">
+                <thead>
+                    <tr>
+                        <th>IP</th>
+                        <th>Attempts</th>
+                        <th>Last Attempt</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{range .FailedAuths}}
+                    <tr>
+                        <td>{{.IP}}</td>
+                        <td>{{.Count}}</td>
+                        <td>{{.Last.Format "2006-01-02 15:04:05"}}</td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+            {{else}}
+            <p>No failed auth attempts.</p>
             {{end}}
-        </tbody>
-    </table>
-    {{else}}
-    <p>No failed auth attempts.</p>
-    {{end}}
+        </section>
 
-    <h3>Suspicious Requests ({{len .SuspiciousRequests}} groups)</h3>
-    {{if .SuspiciousRequests}}
-    <table class="suspicious-table">
-        <thead>
-            <tr>
-                <th>IP</th>
-                <th>Path</th>
-                <th>Count</th>
-                <th>Time Range</th>
-            </tr>
-        </thead>
-        <tbody>
-            {{range .SuspiciousRequests}}
-            <tr>
-                <td>{{.IP}}</td>
-                <td>{{.Path}}</td>
-                <td>{{.Count}}</td>
-                <td>{{.First.Format "01-02 15:04"}} - {{.Last.Format "01-02 15:04"}}</td>
-            </tr>
+        <section class="panel">
+            <h3>Suspicious Requests ({{len .SuspiciousRequests}} groups)</h3>
+            {{if .SuspiciousRequests}}
+            <table class="suspicious-table">
+                <thead>
+                    <tr>
+                        <th>IP</th>
+                        <th>Path</th>
+                        <th>Count</th>
+                        <th>Time Range</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {{range .SuspiciousRequests}}
+                    <tr>
+                        <td>{{.IP}}</td>
+                        <td>{{.Path}}</td>
+                        <td>{{.Count}}</td>
+                        <td>{{.First.Format "01-02 15:04"}} - {{.Last.Format "01-02 15:04"}}</td>
+                    </tr>
+                    {{end}}
+                </tbody>
+            </table>
+            {{else}}
+            <p>No suspicious requests.</p>
             {{end}}
-        </tbody>
-    </table>
-    {{else}}
-    <p>No suspicious requests.</p>
-    {{end}}
-
-    <h2>All Traffic</h2>
-    {{range .Buckets}}
-    <div class="hour-bucket">
-        <h3>{{.Hour}} ({{len .Requests}} requests)</h3>
-        <table>
-            <thead>
-                <tr>
-                    <th>Time</th>
-                    <th>IP</th>
-                    <th>Path</th>
-                    <th>Referrer</th>
-                    <th>User Agent</th>
-                </tr>
-            </thead>
-            <tbody>
-                {{range .Requests}}
-                <tr>
-                    <td>{{.Timestamp.Format "15:04:05"}}</td>
-                    <td>{{.IP}}</td>
-                    <td>{{.Path}}</td>
-                    <td>{{if .Referrer}}{{.Referrer}}{{else}}-{{end}}</td>
-                    <td>{{.UserAgent}}</td>
-                </tr>
-                {{end}}
-            </tbody>
-        </table>
+        </section>
     </div>
+
+    <h2>Recent Requests</h2>
+    {{if .RecentRequests}}
+    <p class="section-note">Most recent {{len .RecentRequests}} of {{.TotalCount}} tracked requests.</p>
+    <table class="insights-table recent-table">
+        <thead>
+            <tr>
+                <th>Time (UTC)</th>
+                <th>Path</th>
+                <th>IP</th>
+                <th>Client</th>
+            </tr>
+        </thead>
+        <tbody>
+            {{range .RecentRequests}}
+            <tr>
+                <td class="time-cell">{{.Timestamp.Format "01-02 15:04:05"}}</td>
+                <td class="mono">{{.Path}}</td>
+                <td class="mono">{{.IP}}</td>
+                <td class="client-cell" title="{{.UserAgent}}">{{.ShortUserAgent}}</td>
+            </tr>
+            {{end}}
+        </tbody>
+    </table>
     {{else}}
     <p>No traffic recorded yet.</p>
     {{end}}
-    <p>Database size: {{.DBSize}}</p>
+    <p class="section-note">Database size: {{.DBSize}}</p>
 </div>
 {{end}}

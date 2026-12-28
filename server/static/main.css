@@ -229,35 +229,6 @@ footer {
     margin-bottom: 1rem;
 }
 
-.hour-bucket {
-    margin-bottom: 2em;
-}
-
-.hour-bucket table {
-    width: 100%;
-    border-collapse: collapse;
-    margin-top: 0.5em;
-}
-
-.hour-bucket th,
-.hour-bucket td {
-    border: 1px solid #665c54;
-    padding: 0.5em;
-    text-align: left;
-    font-size: 0.9em;
-}
-
-.hour-bucket th {
-    background: #3c3836;
-}
-
-.hour-bucket td:nth-child(5) {
-    max-width: 300px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
 /* Security tables - shared styles */
 .failed-auth-table,
 .suspicious-table {
@@ -320,6 +291,256 @@ footer {
 .suspicious-table td:nth-child(4) {
     color: #928374;
     font-size: 0.85em;
+}
+
+/* Admin overview and insights */
+.stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    gap: 0.75rem;
+    margin: 1rem 0 1.5rem;
+}
+
+.stat-card {
+    border: 1px solid #665c54;
+    background: #3c3836;
+    padding: 0.75rem;
+}
+
+.stat-label {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #bdae93;
+}
+
+.stat-value {
+    font-size: 1.75rem;
+    font-weight: bold;
+    color: #fabd2f;
+    line-height: 1.2;
+}
+
+.stat-hint {
+    font-size: 0.8rem;
+    color: #928374;
+}
+
+.insights-list {
+    margin: 0.5rem 0 1.5rem;
+    padding-left: 1.25rem;
+}
+
+.insights-list li {
+    margin: 0.35rem 0;
+    line-height: 1.4;
+}
+
+.section-note {
+    margin: 0.25rem 0 0.75rem;
+    color: #928374;
+    font-size: 0.85rem;
+}
+
+.traffic-chart {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.35rem;
+    margin: 1rem 0 2rem;
+    padding: 0.75rem 0.5rem 0.4rem;
+    border: 1px solid #665c54;
+    background: #32302f;
+}
+
+.chart-col {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.2rem;
+}
+
+.chart-count {
+    font-size: 0.7rem;
+    color: #bdae93;
+    min-height: 0.9rem;
+}
+
+.chart-bar-track {
+    width: 100%;
+    height: 110px;
+    display: flex;
+    align-items: flex-end;
+}
+
+.chart-bar {
+    width: 100%;
+    max-width: 2.2rem;
+    margin: 0 auto;
+    background: #b8bb26;
+}
+
+.chart-col.is-today .chart-bar {
+    background: #fabd2f;
+}
+
+.chart-label {
+    font-size: 0.65rem;
+    color: #928374;
+    height: 0.9rem;
+    white-space: nowrap;
+}
+
+.chart-col.is-today .chart-label {
+    color: #fabd2f;
+    font-weight: bold;
+}
+
+.bar-track {
+    flex: 1;
+    background: #1d2021;
+    border: 1px solid #504945;
+    height: 0.9rem;
+    min-width: 4rem;
+    overflow: hidden;
+}
+
+.bar-fill {
+    height: 100%;
+    background: #b8bb26;
+}
+
+.panels-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(26rem, 100%), 1fr));
+    gap: 1rem;
+    margin: 1rem 0 2rem;
+    align-items: start;
+}
+
+.panel {
+    border: 1px solid #665c54;
+    background: #32302f;
+    padding: 0.75rem;
+    min-width: 0;
+}
+
+.panel h3 {
+    margin: 0 0 0.5rem;
+}
+
+.panel p {
+    margin: 0.25rem 0;
+    color: #928374;
+    font-size: 0.9em;
+}
+
+.panel .insights-table,
+.panel .failed-auth-table,
+.panel .suspicious-table {
+    margin: 0;
+}
+
+.panel .insights-table th,
+.panel .insights-table td,
+.panel .failed-auth-table th,
+.panel .failed-auth-table td,
+.panel .suspicious-table th,
+.panel .suspicious-table td {
+    padding: 0.4em 0.5em;
+    font-size: 0.85em;
+}
+
+.insights-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 1rem 0 2rem;
+}
+
+.insights-table th,
+.insights-table td {
+    border: 1px solid #665c54;
+    padding: 0.5em 0.75em;
+    text-align: left;
+    font-size: 0.9em;
+    vertical-align: middle;
+}
+
+.insights-table th {
+    background: #3c3836;
+    color: #fabd2f;
+    font-weight: bold;
+}
+
+.insights-table tr:hover {
+    background: #3c3836;
+}
+
+.insights-table .mono {
+    font-family: monospace;
+    color: #fe8019;
+    word-break: break-all;
+}
+
+.insights-table .num {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.insights-table .share {
+    min-width: 7rem;
+}
+
+.insights-table .share .bar-track {
+    display: inline-block;
+    vertical-align: middle;
+    width: 60%;
+    min-width: 3rem;
+    height: 0.7rem;
+    margin-right: 0.4rem;
+}
+
+.insights-table .client-cell {
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.recent-table {
+    margin-top: 0.5rem;
+}
+
+.recent-table .mono {
+    word-break: normal;
+}
+
+.insights-table .time-cell {
+    color: #928374;
+    font-size: 0.85em;
+    white-space: nowrap;
+}
+
+.badge {
+    display: inline-block;
+    padding: 0.1em 0.45em;
+    font-size: 0.75em;
+    border-radius: 2px;
+    border: 1px solid #665c54;
+    background: #1d2021;
+    color: #bdae93;
+}
+
+.badge-Automated,
+.badge-Local {
+    color: #fabd2f;
+    border-color: #fabd2f;
+}
+
+.badge-Browser {
+    color: #b8bb26;
+    border-color: #b8bb26;
 }
 
 /* for light mode support, commenting out because not crazy about colorscheme */

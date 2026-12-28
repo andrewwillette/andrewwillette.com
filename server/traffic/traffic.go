@@ -45,11 +45,6 @@ type Request struct {
 	Timestamp time.Time
 }
 
-type HourlyBucket struct {
-	Hour     string
-	Requests []Request
-}
-
 type FailedAuthSummary struct {
 	IP    string
 	Count int
@@ -214,7 +209,7 @@ func GetSuspiciousSummary() []SuspiciousSummary {
 	return results
 }
 
-func GetHourlyBuckets() []HourlyBucket {
+func GetRecentRequests(limit int) []Request {
 	if db == nil {
 		return nil
 	}
@@ -223,15 +218,15 @@ func GetHourlyBuckets() []HourlyBucket {
 		SELECT path, ip, user_agent, referrer, timestamp
 		FROM requests
 		ORDER BY timestamp DESC
-		LIMIT 1000
-	`)
+		LIMIT ?
+	`, limit)
 	if err != nil {
-		log.Error().Err(err).Msg("failed to query requests")
+		log.Error().Err(err).Msg("failed to query recent requests")
 		return nil
 	}
 	defer rows.Close()
 
-	bucketMap := make(map[string][]Request)
+	var requests []Request
 	for rows.Next() {
 		var req Request
 		var userAgent, referrer sql.NullString
@@ -243,29 +238,13 @@ func GetHourlyBuckets() []HourlyBucket {
 		req.UserAgent = userAgent.String
 		req.Referrer = referrer.String
 		req.Timestamp = parseTimestamp(timestampStr)
-
-		hourKey := req.Timestamp.Format("2006-01-02 15:00")
-		bucketMap[hourKey] = append(bucketMap[hourKey], req)
+		requests = append(requests, req)
 	}
+	return requests
+}
 
-	buckets := make([]HourlyBucket, 0, len(bucketMap))
-	for hour, reqs := range bucketMap {
-		buckets = append(buckets, HourlyBucket{
-			Hour:     hour,
-			Requests: reqs,
-		})
-	}
-
-	// Sort buckets by hour descending (most recent first)
-	for i := 0; i < len(buckets)-1; i++ {
-		for j := i + 1; j < len(buckets); j++ {
-			if buckets[i].Hour < buckets[j].Hour {
-				buckets[i], buckets[j] = buckets[j], buckets[i]
-			}
-		}
-	}
-
-	return buckets
+func (r Request) ShortUserAgent() string {
+	return summarizeUserAgent(r.UserAgent)
 }
 
 func getTotalRequestCount() int {
@@ -329,24 +308,27 @@ func TrackingMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 
 type AdminPageData struct {
 	CurrentYear        int
-	Buckets            []HourlyBucket
+	RecentRequests     []Request
 	TotalCount         int
 	DBSize             string
 	SuspiciousRequests []SuspiciousSummary
 	FailedAuths        []FailedAuthSummary
+	Insights           AdminInsights
 }
 
 func HandleAdminPage(c echo.Context) error {
 	log.Info().Msg("HandleAdminPage")
-	buckets := GetHourlyBuckets()
+	suspicious := GetSuspiciousSummary()
+	failedAuths := GetFailedAuthSummary()
 
 	data := AdminPageData{
 		CurrentYear:        time.Now().Year(),
-		Buckets:            buckets,
+		RecentRequests:     GetRecentRequests(20),
 		TotalCount:         getTotalRequestCount(),
 		DBSize:             humanBytes(getDBSize()),
-		SuspiciousRequests: GetSuspiciousSummary(),
-		FailedAuths:        GetFailedAuthSummary(),
+		SuspiciousRequests: suspicious,
+		FailedAuths:        failedAuths,
+		Insights:           GetInsights(suspicious, failedAuths),
 	}
 	log.Info().Msg("Rendering admin page")
 	return c.Render(http.StatusOK, "adminpage", data)
